@@ -290,7 +290,6 @@ const STORAGE_KEYS = {
   selectedWorkflowTemplate: "tc-selected-workflow-template",
   selectedGlobalAgent: "tc-selected-global-agent",
   selectedGlobalTool: "tc-selected-global-tool",
-  productTab: "tc-product-tab",
   execTab: "tc-exec-tab",
   activityTab: "tc-activity-tab",
   workspaceTab: "tc-workspace-tab",
@@ -15922,7 +15921,7 @@ function selectWorkspace(workspaceId, options = {}) {
   renderWorkspaces();
   renderWorkspacePanels();
   renderWorkspaceWorkbench();
-  switchProductTab("workspace");
+  if (options.navigate !== false) switchProductTab("workspace");
   connectWorkspaceEventStream(workspace.id);
   if (options.refreshCockpit !== false) {
     void refreshWorkspaceCockpit(workspace.id, { render: true, quiet: true });
@@ -16143,7 +16142,12 @@ function switchProductTab(tab, options = {}) {
   });
   updateProductHeaderTitle(next);
 
-  if (options.persist !== false) saveStoredValue(STORAGE_KEYS.productTab, next);
+  if (options.persist !== false) {
+    const url = new URL(window.location.href);
+    if (next === "console") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }
   renderWorkspaceRunScope();
   if (changed && executionOverviewPanelVisible() && !state.ui.executionOverviewLoading) void loadExecutionOverview();
 }
@@ -23428,7 +23432,7 @@ function restoreStoredUiState() {
   state.selectedWorkflowTemplateId = loadStoredValue(STORAGE_KEYS.selectedWorkflowTemplate, state.selectedWorkflowTemplateId || "");
   state.selectedGlobalAgentId = loadStoredValue(STORAGE_KEYS.selectedGlobalAgent, state.selectedGlobalAgentId || "");
   state.selectedGlobalToolId = loadStoredValue(STORAGE_KEYS.selectedGlobalTool, state.selectedGlobalToolId || "");
-  state.ui.productTab = loadStoredValue(STORAGE_KEYS.productTab, state.ui.productTab || "console");
+  switchProductTab(new URLSearchParams(window.location.search).get("view"), { persist: false });
   state.ui.execTab = loadStoredValue(STORAGE_KEYS.execTab, state.ui.execTab || "job");
   state.ui.activityTab = loadStoredValue(STORAGE_KEYS.activityTab, state.ui.activityTab || "tasks");
   if (state.ui.activityTab === "output") state.ui.activityTab = "terminal";
@@ -23840,7 +23844,7 @@ async function loadStatus(force = false, options = {}) {
         if (activeTool) state.toolDefinitionDraft = normalizeGlobalToolDefinitionDraft(activeTool);
       }
       if (state.selectedWorkspaceId && ($("workspaceIdInput")?.value !== state.selectedWorkspaceId || !state.workspaceNodesDraft.length)) {
-        selectWorkspace(state.selectedWorkspaceId, { persist: false, refreshCockpit: false });
+        selectWorkspace(state.selectedWorkspaceId, { persist: false, refreshCockpit: false, navigate: false });
       }
       if (state.selectedWorkspaceId) {
         requestBudget.check();
