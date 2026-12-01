@@ -152,7 +152,7 @@ class BaseMixin:
             "idle_min_free_mib": self.config.idle_min_free_mib,
             "idle_max_gpu_util": self.config.idle_max_gpu_util,
             "config_path": config_display_path,
-            "server_count": len(self.servers),
+            "server_count": len(self.config.monitor_servers),
         }
 
 

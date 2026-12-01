@@ -13,7 +13,7 @@ class MonitoringMixin:
     def refresh_status(self) -> None:
         self.reload_config()
         with self.lock:
-            servers = list(self.servers)
+            servers = self.config.monitor_servers
             config = self.config
             previous_statuses = copy.deepcopy(self.statuses)
         statuses = collect_all(servers, config, previous_statuses=previous_statuses)
@@ -30,15 +30,16 @@ class MonitoringMixin:
             raise ValueError("server_id is required")
         self.reload_config()
         with self.lock:
-            server = self.server_by_id(server_id)
+            members = self.config.host_group(server_id)
+            server = members[0] if members else None
             config = self.config
         if not server:
             raise ValueError("server not found")
         status = collect_server(server, config)
         refreshed_at = time.time()
         with self.lock:
-            existing = [item for item in self.statuses if str(item.get("id") or "") != server_id]
-            order = {server_config.id: index for index, server_config in enumerate(self.servers)}
+            existing = [item for item in self.statuses if str(item.get("id") or "") != server.id]
+            order = {server_config.id: index for index, server_config in enumerate(self.config.monitor_servers)}
             existing.append(status)
             existing.sort(key=lambda item: order.get(str(item.get("id") or ""), 9999))
             self.statuses = existing

@@ -22,7 +22,7 @@ class ServersMixin:
                     "is_user": server.id in user_ids,
                     "source": "user_servers.toml" if server.id in user_ids else discovery_path,
                 }
-                for server in self.servers
+                for server in self.config.monitor_servers
             ]
         return {
             "servers": servers,
@@ -40,19 +40,12 @@ class ServersMixin:
         server = self.server_by_id(server_id)
         if not server:
             raise ValueError("server not found")
-        # Use the most distinctive available key so it survives id/discovery changes.
-        keys = [server.ssh_alias, server_id, server.host_name]
-        if server.user and server.host_name:
-            keys.append(f"{server.user}@{server.host_name}")
-        keys = [key for key in keys if key]
-        primary_key = keys[0] if keys else server_id
-
+        keys = self.config.alias_keys(*self.config.host_group_entry(server_id))
         overlay = load_user_overlay(self.config_path)
+        for key in keys:
+            overlay["server_aliases"].pop(key, None)
         if alias:
-            overlay["server_aliases"][primary_key] = alias
-        else:
-            for key in keys:
-                overlay["server_aliases"].pop(key, None)
+            overlay["server_aliases"][keys[0]] = alias
         save_user_overlay(self.config_path, overlay)
         self.refresh_status()
 
@@ -205,10 +198,11 @@ class ServersMixin:
         removed_user_entry = len(overlay["servers"]) != before
         if not removed_user_entry:
             # Treat as a discovery hide.
-            server = self.server_by_id(server_id)
-            target = server.ssh_alias if server and server.ssh_alias else server_id
-            if target not in overlay["disabled_discovery"]:
-                overlay["disabled_discovery"].append(target)
+            members = self.config.host_group(server_id)
+            targets = [member.ssh_alias or member.id for member in members] or [server_id]
+            for target in targets:
+                if target not in overlay["disabled_discovery"]:
+                    overlay["disabled_discovery"].append(target)
         save_user_overlay(self.config_path, overlay)
         self.refresh_status()
 

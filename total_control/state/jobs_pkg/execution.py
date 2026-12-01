@@ -127,18 +127,23 @@ def _job_log_snapshot(job: dict[str, Any], *, lines: int = 200, max_bytes: int =
 
 
 class ExecutionJobsMixin:
-    def find_gpu(self, job: dict[str, Any]) -> tuple[bool, str | None, int | None, str]:
+    def candidate_statuses(self, candidates: list[str]) -> list[dict[str, Any]]:
         with self.lock:
-            statuses = list(self.statuses)
-        requested_server = str(job.get("server_id") or job.get("requested_server_id") or "local")
-        candidate_server_ids = {str(item) for item in job.get("candidate_server_ids", []) if str(item)}
-        if requested_server != "auto":
-            candidate_server_ids = {requested_server}
+            if not candidates:
+                return list(self.statuses)
+            by_id = {item["id"]: item for item in self.statuses}
+            result = []
+            for candidate in dict.fromkeys(candidates):
+                group = self.config.host_group(candidate)
+                if group and group[0].id in by_id:
+                    result.append({**by_id[group[0].id], "id": candidate})
+            return result
 
-        server_statuses = [
-            item for item in statuses
-            if item.get("online") and (not candidate_server_ids or item.get("id") in candidate_server_ids)
-        ]
+    def find_gpu(self, job: dict[str, Any]) -> tuple[bool, str | None, int | None, str]:
+        requested_server = str(job.get("server_id") or job.get("requested_server_id") or "local")
+        candidate_ids = job.get("candidate_server_ids", []) if requested_server == "auto" else [requested_server]
+        statuses = self.candidate_statuses(candidate_ids)
+        server_statuses = [item for item in statuses if item.get("online")]
         if not statuses:
             return False, None, None, "no status yet"
         if not server_statuses:
@@ -169,20 +174,14 @@ class ExecutionJobsMixin:
 
     def pick_server_for_job(self, job: dict[str, Any]) -> tuple[bool, str | None, str]:
         requested_server = str(job.get("server_id") or job.get("requested_server_id") or "local").strip() or "local"
-        candidate_server_ids = {str(item) for item in job.get("candidate_server_ids", []) if str(item)}
-        with self.lock:
-            statuses = list(self.statuses)
-
         if requested_server != "auto":
             server = self.server_by_id(requested_server)
             if not server:
                 return False, None, f"unknown server: {requested_server}"
             return True, requested_server, ""
 
-        server_statuses = [
-            item for item in statuses
-            if item.get("online") and (not candidate_server_ids or item.get("id") in candidate_server_ids)
-        ]
+        statuses = self.candidate_statuses(job.get("candidate_server_ids", []))
+        server_statuses = [item for item in statuses if item.get("online")]
         if not server_statuses:
             return False, None, "no online candidate server"
 

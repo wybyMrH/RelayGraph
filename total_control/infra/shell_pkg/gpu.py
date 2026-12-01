@@ -278,7 +278,7 @@ def collect_all(
         for server in servers:
             previous = previous_by_id.get(server.id)
             if server.enabled and reusable_connection_failure_status(previous, now_ts):
-                results.append(mark_status_reused(previous))
+                results.append({**mark_status_reused(previous), "name": server.name})
                 continue
             futures.append(pool.submit(collect_server, server, app_config))
         for future in as_completed(futures):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+from ipaddress import ip_address
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,56 @@ class AppConfig:
     servers: list[ServerConfig] = field(default_factory=list)
     status_load_timeout_seconds: int = 30
     page_startup_timeout_seconds: int = 30
+    # Keep connection profiles addressable by their original IDs for saved jobs.
+    host_groups: dict[str, list[ServerConfig]] = field(default_factory=dict)
+
+    @property
+    def monitor_servers(self) -> list[ServerConfig]:
+        if not self.host_groups:
+            return self.servers
+        return [members[0] for members in self.host_groups.values()]
+
+    def group_hosts(
+        self, base_aliases: dict[str, str], user_aliases: dict[str, str],
+        discovered_addresses: dict[str, str],
+    ) -> None:
+        self.host_groups.clear()
+        for server in self.servers:
+            address = server.host_name or discovered_addresses.get(server.ssh_alias or "") or server.ssh_alias
+            try:
+                ip = str(ip_address(address)) if server.mode == "ssh" else ""
+            except ValueError:
+                ip = ""
+            key = f"ip:{ip}" if ip else f"id:{server.id}"
+            self.host_groups.setdefault(key, []).append(server)
+
+        for key, members in self.host_groups.items():
+            if not key.startswith("ip:"):
+                continue
+            members.sort(key=lambda server: not server.enabled)
+            keys = self.alias_keys(key, members)
+            name = next((source[k] for source in (user_aliases, base_aliases)
+                         for k in keys if k in source), members[0].name)
+            for server in members:
+                server.name = name
+
+    @staticmethod
+    def alias_keys(key: str, members: list[ServerConfig]) -> list[str]:
+        keys = [key[3:]] if key.startswith("ip:") else []
+        for member in members:
+            keys.extend([member.ssh_alias, member.id, member.host_name])
+            if member.user and member.host_name:
+                keys.append(f"{member.user}@{member.host_name}")
+        return list(dict.fromkeys(key for key in keys if key))
+
+    def host_group_entry(self, server_id: str) -> tuple[str, list[ServerConfig]]:
+        for key, members in self.host_groups.items():
+            if any(member.id == server_id for member in members):
+                return key, members
+        return f"id:{server_id}", [server for server in self.servers if server.id == server_id]
+
+    def host_group(self, server_id: str) -> list[ServerConfig]:
+        return self.host_group_entry(server_id)[1]
 
 
 def load_secrets(path: Path) -> dict[str, str]:
@@ -138,6 +189,7 @@ def load_config(path: Path) -> AppConfig:
         raise ValueError("app.page_startup_timeout_seconds must be an integer between 1 and 300")
     aliases = {str(key): str(value) for key, value in raw.get("server_aliases", {}).items()}
     user_aliases = {str(key): str(value) for key, value in user_raw.get("server_aliases", {}).items()}
+    base_aliases = aliases.copy()
     aliases.update(user_aliases)
     user_disabled = {str(item) for item in user_raw.get("disabled_discovery", [])}
     secrets = load_secrets(path.with_name("secrets.toml"))
@@ -193,12 +245,14 @@ def load_config(path: Path) -> AppConfig:
 
     discovery = dict(raw.get("ssh_discovery", {}) or {})
     discovery.update(dict(user_raw.get("ssh_discovery", {}) or {}))
+    discovered_addresses = {}
     if discovery.get("enabled", False):
         ssh_path = Path(str(discovery.get("config_path") or "~/.ssh/config")).expanduser()
         includes = list(discovery.get("include", ["*"])) or ["*"]
         excludes = set(discovery.get("exclude", []))
         for host in parse_ssh_config(ssh_path):
             alias = host.get("host", "")
+            discovered_addresses[alias] = host.get("hostname") or alias
             if not alias or alias in excludes:
                 continue
             if alias in user_disabled:
@@ -244,6 +298,7 @@ def load_config(path: Path) -> AppConfig:
 
     if not config.servers:
         config.servers.append(ServerConfig(id="local", name="Local"))
+    config.group_hosts(base_aliases, user_aliases, discovered_addresses)
     return config
 
 

@@ -1797,3 +1797,7 @@ compileall 通过；根pytest无用例退出5，不计通过。本片不改前�
 <!-- FILE_AUDIT_END -->
 
 Python 3.10 环境补充发现（2026-11-07）：PyPI元数据表明当前四个直接依赖均允许3.10，但这不等于完整项目已兼容验收；config.py已有tomli回退，requirements.txt漏条件依赖。用户原报错还显示python与裸pip环境不同，应使用python -m pip。另开小片补声明并验证安装/启动/工作流，不混入I5或改称已支持。
+
+### R01 / G41 同 IP 的 SSH 监控目录（2026-12-01）
+
+实机复现：同一 SSH Host 段的三个入口产生三份主机状态，同两张卡显示六行。另一个只通过命令行连接、未登记的地址未进入目录。config.py 按配置中的数字目标 IP 分组，启用入口优先，同优先级沿原顺序；保存别名按 IP，兼读组内旧别名。state/monitoring.py、state/base.py、state/servers.py 使用代表入口做采样、计数和目录展示；单机刷新接受旧 ID。infra/shell_pkg/gpu.py 在复用失败快照时更新显示名。state/jobs_pkg/execution.py 将旧候选 ID 匹配到该机采样，执行仍用请求的连接入口。原始连接配置、历史记录和传输引用保留。无数字 IP 的独立名称不做 DNS 推断。G41 其余配置管理问题仍开放。
